@@ -1,0 +1,7 @@
+/build/
+/bin/
+/.vscode/
+/.vs/
+/samples/
+*.pcap
+*.pcapng
