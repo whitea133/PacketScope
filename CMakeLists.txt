@@ -18,3 +18,8 @@ add_executable(PacketScope ${SRC_LIST})
 
 # 添加头文件搜索目录
 target_include_directories(PacketScope PRIVATE include)
+
+# MSVC 使用 UTF-8 编码
+if(MSVC)
+    target_compile_options(PacketScope PRIVATE /utf-8)
+endif()
