@@ -18,6 +18,8 @@
 struct IPStatistics
 {
     IPv4Address address{};
+    std::uint64_t sentPackets{};      // 作为源 IP 的包数
+    std::uint64_t receivedPackets{};  // 作为目的 IP 的包数
     std::uint64_t sentBytes{};
     std::uint64_t receivedBytes{};
 
