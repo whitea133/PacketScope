@@ -1,13 +1,11 @@
+#include <sstream>
 #include <iostream>
 #include <iomanip>
 #include <string>
 #include <cstdint>
 
 #include "PcapReader.hpp"
-#include "Ethernet.hpp"
-#include "IPv4.hpp"
-#include "TCP.hpp"
-#include "UDP.hpp"
+#include "PacketParser.hpp"
 
 
 int main(int argc, char* argv[])
@@ -44,148 +42,55 @@ int main(int argc, char* argv[])
     std::cout << "LinkType: "
               << (header.linkType & 0xFFFFu) << '\n';
 
-    // ==================== 2. 初始化统计变量 ====================
-
-    const auto& packets = reader.getPackets();
-
+    const auto packets = PacketParser::parseAll(reader.getPackets());
+    const int precision = header.magicNumber == 0xA1B23C4Du ? 9 : 6;
     std::uint64_t tcpCount = 0, udpCount = 0;
     std::uint64_t tcpBytes = 0, udpBytes = 0;
 
-    // ==================== 3. 遍历数据包 ====================
+    std::cout << "\n===== Packets =====\n" << std::left
+              << std::setw(7) << "No." << std::setw(22) << "Timestamp"
+              << std::setw(17) << "Source" << std::setw(17) << "Destination"
+              << std::setw(9) << "SrcPort" << std::setw(9) << "DstPort"
+              << std::setw(10) << "Protocol" << "Length\n";
 
     for (const auto& packet : packets)
     {
-        std::cout << "\n===== Packet "
-                << packet.number << " =====\n";
+        std::ostringstream time;
+        time << packet.header.tsSec << '.' << std::setfill('0')
+             << std::setw(precision) << packet.header.tsFraction;
+        std::cout << std::setw(7) << packet.number << std::setw(22) << time.str();
 
-        std::cout << "Timestamp: "
-                << packet.header.tsSec << '\n';
-
-        std::cout << "Fraction: "
-                << packet.header.tsFraction << '\n';
-
-        std::cout << "Captured Length: "
-                << packet.header.capLen << '\n';
-
-        std::cout << "Original Length: "
-                << packet.header.len << '\n';
-
-        if (packet.isTruncated())
+        if (!packet.isValid())
         {
-            std::cout << "Warning: Packet truncated!\n";
-        }
-
-        // ==================== Ethernet 解析 ====================
-
-        const auto eth = parseEthernet(packet);
-
-        if (!eth)
-        {
-            std::cout << "Incomplete Ethernet header!\n";
+            std::cout << PacketParser::statusText(packet.status) << '\n';
             continue;
         }
 
-        std::cout << "Source MAC: "
-                  << formatMac(eth->source) << '\n';
+        const auto& ip = *packet.ipv4;
+        std::cout << std::setw(17) << formatIPv4(ip.source)
+                  << std::setw(17) << formatIPv4(ip.destination);
 
-        std::cout << "Destination MAC: "
-                  << formatMac(eth->destination) << '\n';
-
-        std::cout << "EtherType: 0x"
-                  << std::hex << std::setw(4)
-                  << std::setfill('0') << eth->etherType
-                  << std::dec << '\n';
-
-        // 跳过非 IPv4 数据包
-        if (eth->etherType != 0x0800)
+        // 仅统计传输层解析成功的原始帧长度
+        if (const auto* tcp = std::get_if<TCPHeader>(&packet.transport))
         {
-            std::cout << "Unsupported EtherType\n";
-            continue;
-        }
-
-        // ==================== IPv4 解析 ====================
-
-        const auto ip = parseIPv4(packet);
-
-        if (!ip)
-        {
-            std::cout << "Invalid or incomplete IPv4 datagram\n";
-            continue;
-        }
-
-        std::cout << "Source IP: "
-                  << formatIPv4(ip->source) << '\n';
-
-        std::cout << "Destination IP: "
-                  << formatIPv4(ip->destination) << '\n';
-
-        std::cout << "IP Header Length: "
-                  << +ip->headerLength << '\n';
-
-        std::cout << "IP Total Length: "
-                  << ip->totalLength << '\n';
-
-        std::cout << "TTL: "
-                  << +ip->ttl << '\n';
-
-        std::cout << "Protocol: "
-                  << +ip->protocol << '\n';
-
-        // 跳过 IPv4 分片
-        if (ip->isFragmented())
-        {
-            std::cout << "IPv4 fragment skipped\n";
-            continue;
-        }
-
-        // 仅在传输层解析成功后统计原始帧长度
-        if (ip->protocol == 6)
-        {
-            const auto tcp = parseTCP(packet, *ip);
-            if (!tcp)
-            {
-                std::cout << "Invalid or incomplete TCP header\n";
-                continue;
-            }
-
-            std::cout << "Transport: TCP\n"
-                      << "Source Port: " << tcp->sourcePort << '\n'
-                      << "Destination Port: " << tcp->destinationPort << '\n'
-                      << "Sequence: " << tcp->sequence << '\n'
-                      << "Acknowledgment: " << tcp->acknowledgment << '\n'
-                      << "TCP Header Length: " << +tcp->headerLength << '\n'
-                      << "Flags: " << formatTCPFlags(tcp->flags) << '\n'
-                      << "Window: " << tcp->window << '\n'
-                      << "Checksum: " << tcp->checksum << '\n';
-
+            std::cout << std::setw(9) << tcp->sourcePort
+                      << std::setw(9) << tcp->destinationPort << std::setw(10) << "TCP";
             ++tcpCount;
             tcpBytes += packet.header.len;
         }
-        else if (ip->protocol == 17)
+        else
         {
-            const auto udp = parseUDP(packet, *ip);
-            if (!udp)
-            {
-                std::cout << "Invalid or incomplete UDP header\n";
-                continue;
-            }
-
-            std::cout << "Transport: UDP\n"
-                      << "Source Port: " << udp->sourcePort << '\n'
-                      << "Destination Port: " << udp->destinationPort << '\n'
-                      << "UDP Length: " << udp->length << '\n'
-                      << "Checksum: " << udp->checksum << '\n';
-
+            const auto& udp = std::get<UDPHeader>(packet.transport);
+            std::cout << std::setw(9) << udp.sourcePort
+                      << std::setw(9) << udp.destinationPort << std::setw(10) << "UDP";
             ++udpCount;
             udpBytes += packet.header.len;
         }
-        else
-        {
-            std::cout << "Unsupported IP protocol\n";
-        }
+        std::cout << packet.header.len;
+        if (packet.header.capLen < packet.header.len)
+            std::cout << " (truncated)";
+        std::cout << '\n';
     }
-
-    // ==================== 4. 输出统计结果 ====================
 
     std::cout << "\n===== Statistics =====\n"
               << "Total Packets: " << packets.size() << '\n'
