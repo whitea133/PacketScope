@@ -1,12 +1,13 @@
 #include <iostream>
 #include <iomanip>
-#include <sstream>
 #include <string>
 #include <cstdint>
 
 #include "PcapReader.hpp"
 #include "Ethernet.hpp"
 #include "IPv4.hpp"
+#include "TCP.hpp"
+#include "UDP.hpp"
 
 
 int main(int argc, char* argv[])
@@ -47,8 +48,8 @@ int main(int argc, char* argv[])
 
     const auto& packets = reader.getPackets();
 
-    std::uint64_t parsedPackets = 0;
-    std::uint64_t totalBytes = 0;
+    std::uint64_t tcpCount = 0, udpCount = 0;
+    std::uint64_t tcpBytes = 0, udpBytes = 0;
 
     // ==================== 3. 遍历数据包 ====================
 
@@ -137,23 +138,63 @@ int main(int argc, char* argv[])
             continue;
         }
 
-        // 更新统计信息
-        ++parsedPackets;
-        totalBytes += packet.header.len;
+        // 仅在传输层解析成功后统计原始帧长度
+        if (ip->protocol == 6)
+        {
+            const auto tcp = parseTCP(packet, *ip);
+            if (!tcp)
+            {
+                std::cout << "Invalid or incomplete TCP header\n";
+                continue;
+            }
+
+            std::cout << "Transport: TCP\n"
+                      << "Source Port: " << tcp->sourcePort << '\n'
+                      << "Destination Port: " << tcp->destinationPort << '\n'
+                      << "Sequence: " << tcp->sequence << '\n'
+                      << "Acknowledgment: " << tcp->acknowledgment << '\n'
+                      << "TCP Header Length: " << +tcp->headerLength << '\n'
+                      << "Flags: " << formatTCPFlags(tcp->flags) << '\n'
+                      << "Window: " << tcp->window << '\n'
+                      << "Checksum: " << tcp->checksum << '\n';
+
+            ++tcpCount;
+            tcpBytes += packet.header.len;
+        }
+        else if (ip->protocol == 17)
+        {
+            const auto udp = parseUDP(packet, *ip);
+            if (!udp)
+            {
+                std::cout << "Invalid or incomplete UDP header\n";
+                continue;
+            }
+
+            std::cout << "Transport: UDP\n"
+                      << "Source Port: " << udp->sourcePort << '\n'
+                      << "Destination Port: " << udp->destinationPort << '\n'
+                      << "UDP Length: " << udp->length << '\n'
+                      << "Checksum: " << udp->checksum << '\n';
+
+            ++udpCount;
+            udpBytes += packet.header.len;
+        }
+        else
+        {
+            std::cout << "Unsupported IP protocol\n";
+        }
     }
 
     // ==================== 4. 输出统计结果 ====================
 
-    std::cout << "\n===== Statistics =====\n";
-
-    std::cout << "Total Packets: "
-              << packets.size() << '\n';
-
-    std::cout << "Parsed Packets: "
-              << parsedPackets << '\n';
-
-    std::cout << "Total Bytes: "
-              << totalBytes << '\n';
+    std::cout << "\n===== Statistics =====\n"
+              << "Total Packets: " << packets.size() << '\n'
+              << "Parsed Packets: " << tcpCount + udpCount << '\n'
+              << "TCP Packets: " << tcpCount << '\n'
+              << "TCP Bytes: " << tcpBytes << '\n'
+              << "UDP Packets: " << udpCount << '\n'
+              << "UDP Bytes: " << udpBytes << '\n'
+              << "Total Bytes: " << tcpBytes + udpBytes << '\n';
 
     return 0;
-}   
+}

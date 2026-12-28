@@ -4,10 +4,17 @@
 
 #include <cstdint>
 
-// 调用前确保从 p 开始至少有两个可读字节
+// 按大端序读取 16 位无符号整数
 inline std::uint16_t readBE16(const std::uint8_t* p)
 {
     return static_cast<std::uint16_t>(
-    (p[0] << 8) | p[1]
+        (p[0] << 8) | p[1]
     );
+}
+
+// 按大端序读取 32 位无符号整数
+inline std::uint32_t readBE32(const std::uint8_t* p)
+{
+    return (static_cast<std::uint32_t>(readBE16(p)) << 16)
+        | readBE16(p + 2);
 }
