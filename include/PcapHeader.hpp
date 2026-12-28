@@ -1,3 +1,12 @@
+/**
+ * @file PcapHeader.hpp
+ * @brief 定义经典 PCAP 文件中两种头部的二进制布局。
+ *
+ * 文件开头只有一个 24 字节的全局头，记录版本、捕获上限和链路类型。
+ * 每帧前另有 16 字节的记录头，保存时间戳和长度。读取帧数据用 capLen，
+ * 统计原始帧字节数用 len。捕获被截断时，capLen 小于 len。
+ */
+
 #pragma once
 
 #include <cstdint>

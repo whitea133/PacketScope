@@ -1,3 +1,12 @@
+/**
+ * @file PcapReader.hpp
+ * @brief 从本地经典 PCAP 文件读取全局头和原始帧，供 PacketParser 解析。
+ *
+ * read() 检查文件格式、以太网链路类型和记录长度，再逐条读取 Packet。
+ * 成功后通过 getHeader() 和 getPackets() 访问读取结果，失败时用 getError() 查看原因。
+ * 各层协议字段由后续解析器提取。
+ */
+
 #pragma once
 #include <string>
 #include <vector>

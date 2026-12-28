@@ -1,4 +1,11 @@
-//  TCP 首部结构定义与解析接口
+/**
+ * @file TCP.hpp
+ * @brief 解析未分片 IPv4 数据报中的 TCP 首部，提供端口、序列号和连接控制信息。
+ *
+ * parseTCP 使用同一个包的 IPv4 首部定位 TCP 段，根据 Data Offset 计算首部长度。
+ * 首部过短或超出 IPv4 载荷范围时返回空值。formatTCPFlags 将标志位转成 SYN、ACK 等文本。
+ */
+
 #pragma once
 
 #include <cstdint>

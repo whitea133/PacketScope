@@ -1,4 +1,12 @@
-// 以太网帧头结构定义与解析
+/**
+ * @file Ethernet.hpp
+ * @brief 解析 Ethernet II 帧头，确定通信双方的 MAC 地址和上层协议类型。
+ *
+ * parseEthernet 从 Packet 的前 14 字节提取目的地址、源地址和 EtherType。
+ * 不足 14 字节时返回空值。PacketParser 依据 EtherType 判断是否继续解析 IPv4。
+ * formatMac 将 6 个地址字节转换为冒号分隔的十六进制文本。
+ */
+
 #pragma once
 
 #include <array>

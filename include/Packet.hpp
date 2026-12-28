@@ -1,3 +1,12 @@
+/**
+ * @file Packet.hpp
+ * @brief 保存从 PCAP 文件读出的一条原始记录，是各层解析函数的输入。
+ *
+ * number 保留文件中的原始包号，header 保存时间戳和长度。
+ * data 从以太网帧头开始，不含 PCAP 记录头。访问字节时以 data.size() 为界。
+ * isTruncated() 判断抓包时是否只保存了原始帧的一部分。
+ */
+
 #pragma once
 
 #include <cstdint>

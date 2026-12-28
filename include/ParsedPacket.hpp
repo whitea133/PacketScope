@@ -1,3 +1,12 @@
+/**
+ * @file ParsedPacket.hpp
+ * @brief 保存单个包的解析结果，供列表展示、条件筛选和流量统计使用。
+ *
+ * 保留原始包号和 PCAP 记录头，不复制原始帧字节。ethernet 和 ipv4 仅在对应层解析成功时有值。
+ * transport 保存 TCP 首部、UDP 首部或空状态。isValid() 表示已成功解析到 TCP 或 UDP。
+ * 如果解析中途停止，可查看 status 和已成功解析的各层字段。
+ */
+
 #pragma once
 
 #include "Packet.hpp"

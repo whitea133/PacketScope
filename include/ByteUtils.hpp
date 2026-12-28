@@ -1,4 +1,10 @@
-// ByteUtils.hpp 用于统一管理网络字节序读取操作，避免后续 IPv4、TCP、UDP 模块重复编写位移代码
+/**
+ * @file ByteUtils.hpp
+ * @brief 将网络协议中的大端字节序列读成可直接计算的无符号整数。
+ *
+ * 例如，readBE16 将以太网帧中的 0x08、0x00 两个字节组合为 0x0800。
+ * readBE16 和 readBE32 只接收起始指针，调用方须先确认至少有 2 或 4 个可读字节。
+ */
 
 #pragma once
 

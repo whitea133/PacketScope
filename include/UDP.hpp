@@ -1,4 +1,11 @@
-// UDP 首部结构定义与解析接口
+/**
+ * @file UDP.hpp
+ * @brief 解析未分片 IPv4 数据报中的 UDP 首部，提取两端端口、长度和校验和。
+ *
+ * parseUDP 根据同一个包的 IPv4 首部定位 UDP 数据报。length 包含 8 字节的 UDP 首部和载荷，
+ * 不含 IPv4 首部和以太网填充。长度小于 8 或超过 IPv4 载荷范围时返回空值。
+ */
+
 #pragma once
 
 #include <cstdint>
