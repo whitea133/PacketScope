@@ -1,7 +1,6 @@
 #include "CsvExporter.hpp"
-#include <filesystem>
-#include <fstream>
-#include <sstream>
+#include <algorithm>
+#include "PacketRow.hpp"
 #include <iostream>
 #include <iomanip>
 #include <string>
@@ -93,28 +92,29 @@ bool addOption(PacketFilter& filter, std::string_view key, std::string_view valu
 constexpr auto usage =
     "Usage: PacketScope [file.pcap] [--protocol TCP|UDP] [--ip IP] [--port N]\n"
     "       [--src-ip IP] [--dst-ip IP] [--src-port N] [--dst-port N]\n"
-    "       [--clear] [--packet N] [--export new-file.csv]\n";
+    "       [--clear] [--packet N] [--export new-directory]\n"
+    "Exports packets.csv, ip_stats.csv and protocol_stats.csv into a new directory.\n";
+
+// 终端使用短横线占位，CSV 保持空字段，避免将未知端口误记为 0。
+std::string_view display(std::string_view value)
+{
+    return value.empty() ? std::string_view("-") : value;
+}
 
 // 按原始序号单独查看一条记录，不改变当前筛选条件和统计范围。
 void showPacket(const ParsedPacket& p, int precision)
 {
-    std::cout << "\n===== Packet " << p.number << " =====\n"
-              << "Timestamp: " << p.header.tsSec << '.' << std::right
-              << std::setfill('0') << std::setw(precision) << p.header.tsFraction
-              << std::setfill(' ') << std::left << '\n'
-              << "Original Length: " << p.header.len << '\n'
+    const PacketRow row(p, precision);
+    std::cout << "\n===== Packet " << row.number << " =====\n"
+              << "Timestamp: " << row.timestamp << '\n'
+              << "Original Length: " << row.length << '\n'
               << "Captured Length: " << p.header.capLen << '\n'
-              << "Status: " << PacketParser::statusText(p.status) << '\n';
-    if (p.ipv4)
-        std::cout << "Source IP: " << formatIPv4(p.ipv4->source)
-                  << "\nDestination IP: " << formatIPv4(p.ipv4->destination) << '\n';
-    const auto showPorts = [](const auto& segment, const char* protocol)
-    {
-        std::cout << "Protocol: " << protocol << "\nSource Port: " << segment.sourcePort
-                  << "\nDestination Port: " << segment.destinationPort << '\n';
-    };
-    if (p.isTCP()) showPorts(std::get<TCPHeader>(p.transport), "TCP");
-    if (p.isUDP()) showPorts(std::get<UDPHeader>(p.transport), "UDP");
+              << "Status: " << row.status << '\n'
+              << "Source IP: " << display(row.source) << '\n'
+              << "Destination IP: " << display(row.destination) << '\n'
+              << "Protocol: " << display(row.protocol) << '\n'
+              << "Source Port: " << display(row.sourcePort) << '\n'
+              << "Destination Port: " << display(row.destinationPort) << '\n';
 }
 }
 
@@ -160,7 +160,7 @@ int main(int argc, char* argv[])
                 return 2;
             }
         }
-        else if (key == "--export" && exportPath.empty() && !value.empty())
+        else if (key == "--export" && exportPath.empty() && !value.empty() && value.substr(0, 2) != "--")
             exportPath = value;
         else if (!addOption(filter, key, value))
         {
@@ -206,20 +206,20 @@ int main(int argc, char* argv[])
         return 2;
     }
 
-    // 只创建新的 CSV，防止覆盖抓包文件或之前的导出结果。
-    std::ofstream csv;
+    CsvExporter csv;
     if (!exportPath.empty())
     {
-        const std::filesystem::path path(exportPath);
-        std::error_code error;
-        if (path.extension() == ".csv" && !std::filesystem::exists(path, error) && !error)
-            csv.open(path);
-        if (!csv.is_open())
+        // 写表头前检查筛选结果，确定是否需要 status 列。
+        const bool includeStatus = std::any_of(packets.begin(), packets.end(),
+            [&filter](const ParsedPacket& p) {
+                return filter.matches(p) && (!p.isValid() || p.header.capLen < p.header.len);
+            });
+        if (!csv.open(exportPath, includeStatus))
         {
-            std::cerr << "Choose a new writable .csv path: " << exportPath << '\n';
+            std::cerr << "Cannot create export. Choose a new writable directory: "
+                      << exportPath << '\n';
             return 1;
         }
-        CsvExporter::writeHeader(csv);
     }
 
     std::uint64_t tcpCount = 0, udpCount = 0;
@@ -230,7 +230,7 @@ int main(int argc, char* argv[])
               << std::setw(7) << "No." << std::setw(22) << "Timestamp"
               << std::setw(17) << "Source" << std::setw(17) << "Destination"
               << std::setw(9) << "SrcPort" << std::setw(9) << "DstPort"
-              << std::setw(10) << "Protocol" << "Length\n";
+              << std::setw(10) << "Protocol" << std::setw(12) << "Length" << "Status\n";
 
     for (const auto& packet : packets)
     {
@@ -240,43 +240,29 @@ int main(int argc, char* argv[])
         // 先筛选再统计，确保流量只来自当前列表中解析成功的包
         statistics.addPacket(packet);
 
-        std::ostringstream time;
-        time << packet.header.tsSec << '.' << std::setfill('0')
-             << std::setw(precision) << packet.header.tsFraction;
-        if (csv.is_open())
-            CsvExporter::writePacket(csv, packet, time.str());
-        std::cout << std::setw(7) << packet.number << std::setw(22) << time.str();
+        const PacketRow row(packet, precision);
+        if (!exportPath.empty())
+            csv.writePacket(packet, row);
 
+        std::cout << std::setw(7) << row.number << std::setw(22) << row.timestamp
+                  << std::setw(17) << display(row.source) << std::setw(17) << display(row.destination)
+                  << std::setw(9) << display(row.sourcePort) << std::setw(9) << display(row.destinationPort)
+                  << std::setw(10) << display(row.protocol) << std::setw(12) << row.length
+                  << row.status << '\n';
+
+        // 异常包保留在列表中，但不参与协议统计。
         if (!packet.isValid())
-        {
-            std::cout << PacketParser::statusText(packet.status) << '\n';
             continue;
-        }
-
-        const auto& ip = *packet.ipv4;
-        std::cout << std::setw(17) << formatIPv4(ip.source)
-                  << std::setw(17) << formatIPv4(ip.destination);
-
-        // 仅统计传输层解析成功的原始帧长度
-        if (const auto* tcp = std::get_if<TCPHeader>(&packet.transport))
+        if (packet.isTCP())
         {
-            std::cout << std::setw(9) << tcp->sourcePort
-                      << std::setw(9) << tcp->destinationPort << std::setw(10) << "TCP";
             ++tcpCount;
             tcpBytes += packet.header.len;
         }
-        else
+        else if (packet.isUDP())
         {
-            const auto& udp = std::get<UDPHeader>(packet.transport);
-            std::cout << std::setw(9) << udp.sourcePort
-                      << std::setw(9) << udp.destinationPort << std::setw(10) << "UDP";
             ++udpCount;
             udpBytes += packet.header.len;
         }
-        std::cout << packet.header.len;
-        if (packet.header.capLen < packet.header.len)
-            std::cout << " (truncated)";
-        std::cout << '\n';
     }
 
     // 解析器为每条记录保留一个位置，原始序号从 1 开始。
@@ -315,20 +301,15 @@ int main(int argc, char* argv[])
                   << stats.totalBytes() << '\n';
     }
 
-    if (csv.is_open())
+    if (!exportPath.empty())
     {
-        CsvExporter::writeSummary(csv, "TCP", tcpCount, tcpBytes);
-        CsvExporter::writeSummary(csv, "UDP", udpCount, udpBytes);
-        CsvExporter::writeSummary(csv, "Total", tcpCount + udpCount, tcpBytes + udpBytes);
-        for (const auto& stats : ipStatistics)
-            CsvExporter::writeIP(csv, stats);
-        csv.close();
-        if (!csv)
+        if (!csv.finish(ipStatistics, tcpCount, tcpBytes, udpCount, udpBytes))
         {
             std::cerr << "CSV write failed. Output may be incomplete.\n";
             return 1;
         }
-        std::cout << "Exported: " << exportPath << '\n';
+        std::cout << "Exported packets.csv, ip_stats.csv and protocol_stats.csv to "
+                  << exportPath << '\n';
     }
     return 0;
 }

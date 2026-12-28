@@ -1,82 +1,79 @@
 #include "CsvExporter.hpp"
-#include "PacketParser.hpp"
-#include <array>
 
-namespace
+#include <iomanip>
+
+bool CsvExporter::open(const std::filesystem::path& directory, bool includeStatus)
 {
-    // 固定列数，未使用的字段保持为空。含逗号、换行或双引号的字段按 CSV 规则转义。
-    using Row = std::array<std::string, 18>;
-    void writeRow(std::ostream& out, const Row& row)
-    {
-        for (std::size_t i = 0; i < row.size(); ++i)
-        {
-            if (i) out << ',';
-            const auto& field = row[i];
-            if (field.find_first_of(",\"\r\n") == std::string::npos)
-            {
-                out << field;
-                continue;
-            }
-            out << '"';
-            for (char c : field)
-            {
-                if (c == '"') out << '"';
-                out << c;
-            }
-            out << '"';
-        }
-        out << '\n';
-    }
+    std::error_code error;
+    if (!std::filesystem::create_directories(directory, error))
+        return false;
+
+    packets_.open(directory / "packets.csv");
+    ips_.open(directory / "ip_stats.csv");
+    protocols_.open(directory / "protocol_stats.csv");
+    if (!packets_ || !ips_ || !protocols_)
+        return false;
+
+    includeStatus_ = includeStatus;
+    packets_ << "packet,timestamp_seconds,src_mac,dst_mac,src_ip,dst_ip,src_port,dst_port,"
+                "protocol,frame_len,caplen,ip_header_len,ip_total_len,ttl,tcp_seq,tcp_ack,"
+                "tcp_flags_hex,tcp_header_len,udp_len";
+    if (includeStatus_) packets_ << ",status";
+    packets_ << '\n';
+    ips_ << "ip,sent_packets,received_packets,sent_bytes,received_bytes,total_bytes\n";
+    protocols_ << "protocol,packets,bytes\n";
+    return packets_ && ips_ && protocols_;
 }
 
-void CsvExporter::writeHeader(std::ostream& out)
+void CsvExporter::writePacket(const ParsedPacket& p, const PacketRow& row)
 {
-    writeRow(out, {"type","packet","timestamp","src_ip","dst_ip","src_port","dst_port",
-                   "protocol","frame_len","status","packets","bytes","ip","sent_packets",
-                   "received_packets","sent_bytes","received_bytes","total_bytes"});
-}
+    // 整秒省略小数部分，其余时间戳保留原始精度。
+    packets_ << row.number << ','
+             << (p.header.tsFraction ? row.timestamp : std::to_string(p.header.tsSec)) << ',';
+    if (p.ethernet)
+        packets_ << formatMac(p.ethernet->source) << ',' << formatMac(p.ethernet->destination);
+    else
+        packets_ << ',';
 
-void CsvExporter::writePacket(std::ostream& out, const ParsedPacket& p, const std::string& timestamp)
-{
-    Row row{"packet", std::to_string(p.number), timestamp};
-    row[8] = std::to_string(p.header.len);
-    row[9] = PacketParser::statusText(p.status);
+    packets_ << ',' << row.source << ',' << row.destination << ',' << row.sourcePort
+             << ',' << row.destinationPort << ',' << row.protocol << ',' << row.length
+             << ',' << p.header.capLen << ',';
+
+    // uint8_t 在输出流中会被当成字符，使用一元 + 提升为整数。
     if (p.ipv4)
-    {
-        row[3] = formatIPv4(p.ipv4->source);
-        row[4] = formatIPv4(p.ipv4->destination);
-    }
-    const auto setPorts = [&row](const auto& header, const char* protocol)
-    {
-        row[5] = std::to_string(header.sourcePort);
-        row[6] = std::to_string(header.destinationPort);
-        row[7] = protocol;
-    };
-    if (p.isTCP()) setPorts(std::get<TCPHeader>(p.transport), "TCP");
-    if (p.isUDP()) setPorts(std::get<UDPHeader>(p.transport), "UDP");
-    if (p.isValid() && p.header.capLen < p.header.len)
-        row[9] = "Truncated";
-    writeRow(out, row);
+        packets_ << +p.ipv4->headerLength << ',' << p.ipv4->totalLength << ',' << +p.ipv4->ttl;
+    else
+        packets_ << ",,";
+
+    // TCP 和 UDP 专属字段互斥，不适用的字段留空。序列号和确认号使用绝对值。
+    if (const auto* tcp = std::get_if<TCPHeader>(&p.transport))
+        packets_ << ',' << tcp->sequence << ',' << tcp->acknowledgment
+                 << ",0x" << std::hex << +tcp->flags << std::dec << ',' << +tcp->headerLength;
+    else
+        packets_ << ",,,,";
+    packets_ << ',';
+    if (const auto* udp = std::get_if<UDPHeader>(&p.transport))
+        packets_ << udp->length;
+    if (includeStatus_)
+        packets_ << ',' << std::quoted(row.status, '"', '"');
+    packets_ << '\n';
 }
 
-void CsvExporter::writeSummary(std::ostream& out, const std::string& protocol,
-                               std::uint64_t packets, std::uint64_t bytes)
+bool CsvExporter::finish(const std::vector<IPStatistics>& ranking,
+                         std::uint64_t tcpCount, std::uint64_t tcpBytes,
+                         std::uint64_t udpCount, std::uint64_t udpBytes)
 {
-    Row row{"summary"};
-    row[7] = protocol;
-    row[10] = std::to_string(packets);
-    row[11] = std::to_string(bytes);
-    writeRow(out, row);
-}
+    // 直接使用终端显示的排名，保持流量降序、并列按 IP 升序。
+    for (const auto& ip : ranking)
+        ips_ << formatIPv4(ip.address) << ',' << ip.sentPackets << ',' << ip.receivedPackets
+             << ',' << ip.sentBytes << ',' << ip.receivedBytes << ',' << ip.totalBytes() << '\n';
 
-void CsvExporter::writeIP(std::ostream& out, const IPStatistics& stats)
-{
-    Row row{"ip"};
-    row[12] = formatIPv4(stats.address);
-    row[13] = std::to_string(stats.sentPackets);
-    row[14] = std::to_string(stats.receivedPackets);
-    row[15] = std::to_string(stats.sentBytes);
-    row[16] = std::to_string(stats.receivedBytes);
-    row[17] = std::to_string(stats.totalBytes());
-    writeRow(out, row);
+    // 每帧只计一次，不能累加各 IP 的收发总量。
+    protocols_ << "TCP," << tcpCount << ',' << tcpBytes << '\n'
+               << "UDP," << udpCount << ',' << udpBytes << '\n'
+               << "Total," << tcpCount + udpCount << ',' << tcpBytes + udpBytes << '\n';
+    packets_.close();
+    ips_.close();
+    protocols_.close();
+    return packets_ && ips_ && protocols_;
 }

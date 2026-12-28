@@ -93,6 +93,17 @@ bool PcapReader::read(const std::string& filePath)
             return false;
         }
 
+        // 小数部分必须小于一秒。输出时 setw 只补零，无法纠正越界的数值。
+        const bool nanos = header.magicNumber == PCAP_MAGIC_NS;
+        const auto limit = nanos ? 1'000'000'000u : 1'000'000u;
+        if (packet.header.tsFraction >= limit)
+        {
+            error_ = "Invalid timestamp in packet " + std::to_string(packets.size() + 1)
+                   + ": " + std::to_string(packet.header.tsFraction)
+                   + (nanos ? " ns" : " us") + " (expected 0.." + std::to_string(limit - 1) + ").";
+            return false;
+        }
+
         // 检查捕获长度是否合法
         if (packet.header.capLen > header.snapLen ||
             packet.header.capLen > packet.header.len ||
