@@ -2,6 +2,7 @@
 #include <algorithm>
 #include "PacketRow.hpp"
 #include <iostream>
+#include <new>
 #include <iomanip>
 #include <string>
 #include <cstdint>
@@ -119,6 +120,7 @@ void showPacket(const ParsedPacket& p, int precision)
 }
 
 int main(int argc, char* argv[])
+try
 {
     PcapReader reader;
     PacketFilter filter;
@@ -187,6 +189,9 @@ int main(int argc, char* argv[])
               << std::hex << header.magicNumber
               << std::dec << '\n';
 
+    std::cout << "File byte order: " << (reader.isBigEndian() ? "big-endian" : "little-endian") << '\n';
+    std::cout << "Timestamp precision: " << (reader.timestampPrecision() == 9 ? "ns" : "us") << '\n';
+
     std::cout << "Version: "
               << header.versionMajor << "."
               << header.versionMinor << '\n';
@@ -197,7 +202,7 @@ int main(int argc, char* argv[])
               << (header.linkType & 0xFFFFu) << '\n';
 
     const auto packets = PacketParser::parseAll(reader.getPackets());
-    const int precision = header.magicNumber == 0xA1B23C4Du ? 9 : 6;
+    const int precision = reader.timestampPrecision();
     if (packets.empty())
         std::cout << "No packets in this capture.\n";
     if (packetNumber && *packetNumber > packets.size())
@@ -312,4 +317,10 @@ int main(int argc, char* argv[])
                   << exportPath << '\n';
     }
     return 0;
+}
+catch (const std::bad_alloc&)
+{
+    // 解析结果和统计表也可能在文件读取完成后申请内存。
+    std::cerr << "Insufficient memory while processing capture.\n";
+    return 1;
 }
