@@ -5,3 +5,7 @@
 /samples/
 *.pcap
 *.pcapng
+/tests/results.csv
+/result/
+/test_result/
+/demo/
