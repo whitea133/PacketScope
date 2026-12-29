@@ -1,6 +1,6 @@
 /**
  * @file PacketStatistics.cpp
- * @brief 实现按 IP 累计原始帧字节数和排序的逻辑。
+ * @brief 累计协议和 IP 流量，按收发字节总量生成 IP 排名。
  */
 #include "PacketStatistics.hpp"
 
@@ -14,6 +14,13 @@ void PacketStatistics::addPacket(const ParsedPacket& packet)
     const auto& ip = *packet.ipv4;
     // len 是原始帧长度，capLen 只表示实际保存的字节数
     const auto bytes = packet.header.len;
+
+    // 解析成功时传输层必须是 TCP 或 UDP，未知类型不参与统计。
+    if (!packet.isTCP() && !packet.isUDP())
+        return;
+    auto& protocol = packet.isTCP() ? tcp_ : udp_;
+    ++protocol.packets;
+    protocol.bytes += bytes;
 
     // 下标访问会为新地址创建记录。使用引用，直接更新 map 内的对象。
     auto& source = statistics_[ip.source];
@@ -51,5 +58,7 @@ std::vector<IPStatistics> PacketStatistics::getSortedStatistics() const
 
 void PacketStatistics::clear()
 {
+    tcp_ = {};
+    udp_ = {};
     statistics_.clear();
 }

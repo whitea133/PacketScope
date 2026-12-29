@@ -19,9 +19,7 @@ public:
     // 存在异常或截断记录时追加 status 列。
     bool open(const std::filesystem::path& directory, bool includeStatus);
     void writePacket(const ParsedPacket& packet, const PacketRow& row);
-    bool finish(const std::vector<IPStatistics>& ranking,
-                std::uint64_t tcpCount, std::uint64_t tcpBytes,
-                std::uint64_t udpCount, std::uint64_t udpBytes);
+    bool finish(const PacketStatistics& statistics, const std::vector<IPStatistics>& ranking);
 
 private:
     std::ofstream packets_, ips_, protocols_;

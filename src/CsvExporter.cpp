@@ -59,9 +59,7 @@ void CsvExporter::writePacket(const ParsedPacket& p, const PacketRow& row)
     packets_ << '\n';
 }
 
-bool CsvExporter::finish(const std::vector<IPStatistics>& ranking,
-                         std::uint64_t tcpCount, std::uint64_t tcpBytes,
-                         std::uint64_t udpCount, std::uint64_t udpBytes)
+bool CsvExporter::finish(const PacketStatistics& statistics, const std::vector<IPStatistics>& ranking)
 {
     // 直接使用终端显示的排名，保持流量降序、并列按 IP 升序。
     for (const auto& ip : ranking)
@@ -69,9 +67,9 @@ bool CsvExporter::finish(const std::vector<IPStatistics>& ranking,
              << ',' << ip.sentBytes << ',' << ip.receivedBytes << ',' << ip.totalBytes() << '\n';
 
     // 每帧只计一次，不能累加各 IP 的收发总量。
-    protocols_ << "TCP," << tcpCount << ',' << tcpBytes << '\n'
-               << "UDP," << udpCount << ',' << udpBytes << '\n'
-               << "Total," << tcpCount + udpCount << ',' << tcpBytes + udpBytes << '\n';
+    protocols_ << "TCP," << statistics.tcp().packets << ',' << statistics.tcp().bytes << '\n'
+               << "UDP," << statistics.udp().packets << ',' << statistics.udp().bytes << '\n'
+               << "Total," << statistics.totalPackets() << ',' << statistics.totalBytes() << '\n';
     packets_.close();
     ips_.close();
     protocols_.close();
